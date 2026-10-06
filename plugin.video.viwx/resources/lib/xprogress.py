@@ -1,8 +1,8 @@
 # ----------------------------------------------------------------------------------------------------------------------
-#  Copyright (c) 2023-2025 Dimitri Kroon.
+#  Copyright (c) 2023-2026 Dimitri Kroon.
 #  This file is part of plugin.video.viwx.
 #  SPDX-License-Identifier: GPL-2.0-or-later
-#  See LICENSE.txt
+#  See LICENSE.txt or https://www.gnu.org/licenses/gpl-2.0.txt
 # ----------------------------------------------------------------------------------------------------------------------
 import threading
 import uuid
@@ -36,10 +36,11 @@ class PlayTimeMonitor(Player):
     POLL_PERIOD = 1
     REPORT_PERIOD = 30
 
-    def __init__(self, production_id):
+    def __init__(self, production_id, brand_id):
         super(PlayTimeMonitor, self).__init__()
         self._instance_id = None
         self._production_id = production_id
+        self._brand_id = brand_id
         self._event_seq_nr = 0
         self._playtime = 0
         self._totaltime = 0
@@ -62,8 +63,22 @@ class PlayTimeMonitor(Player):
             return
 
         try:
+            audio = self.getAvailableAudioStreams()
+            logger.debug(f"***** cur audio stream = '{audio}' *********")
+            if not audio:
+                self.restart_low_res()
+                self._status = PlayState.STOPPED
+                return
+            self.initialise()
             self._cur_file = self.getPlayingFile()
             self._playtime = self.getTime()
+            resume_point = self.getPlayingItem().getProperty('ResumeTime')
+            logger.debug("Playing item's start time = '%s',  resume point = '%s'", self._playtime, resume_point)
+            if resume_point:
+                resume_point = float(resume_point)
+                if resume_point - self._playtime > 5:
+                    logger.debug("Forcing resume point to %s sec.", resume_point)
+                    self.seekTime(resume_point)
             self._totaltime = self.getTotalTime()
             self._status = PlayState.PLAYING
             logger.debug("PlayTimeMonitor: total play time = %s", self._totaltime/60)
@@ -72,6 +87,30 @@ class PlayTimeMonitor(Player):
             logger.error("PlayTimeMonitor.onAVStarted:\n", exc_info=True)
             self._playtime = 0
             self._status = PlayState.STOPPED
+
+    def restart_low_res(self):
+        from xbmcgui import ListItem
+        from codequick.storage import PersistentDict
+
+        li = self.getPlayingItem()
+        # self.stop()
+
+        with PersistentDict('sd_programmes', ttl=365 * 86400) as sd_programmes:
+            if self._brand_id in sd_programmes:
+                logger.warning("No audio, but the programme ID is already listed as SD. Not restarting again.")
+                return
+            logger.debug("Registering brand ID '%s' as SD programme", self._brand_id)
+            sd_programmes[self._brand_id] = 1
+
+        # Need to make a new ListItem or Kodi will not play, possibly because it recognises the
+        # items as already being played.
+        new_li = ListItem()
+        new_li.setPath(li.getPath())
+        new_li.setProperties({'ResumeTime': li.getProperty('ResumeTime'),
+                              'TotalTime': '7200'})
+        logger.debug('Restarting low resolution playback: "%s"', li.getPath())
+        info = li.getVideoInfoTag()
+        self.play(li.getPath(), new_li)
 
     def onAVChange(self) -> None:
         if self._cur_file and self._cur_file != self.getPlayingFile():
@@ -107,6 +146,7 @@ class PlayTimeMonitor(Player):
         end_t = time.monotonic() + timeout
         while self._status is PlayState.UNDEFINED:
             if time.monotonic() >= end_t:
+                logger.debug("wait_until_playing ended: the video did not start within the timeout of %s sec.", timeout)
                 return False
             if self.monitor.waitForAbort(0.2):
                 logger.debug("wait_until_playing ended: abort requested")
@@ -259,12 +299,12 @@ class PlayTimeMonitor(Player):
             logger.warning("Aborting progress monitoring; more than 3 events have failed.")
 
 
-def playtime_monitor(production_id):
+def playtime_monitor(production_id, brand_id):
     logger.debug("playtime monitor running from thead %s", threading.current_thread().native_id)
     try:
-        player = PlayTimeMonitor(production_id)
-        player.initialise()
-        player.wait_until_playing(15)
+        player = PlayTimeMonitor(production_id, brand_id)
+        # player.initialise()
+        player.wait_until_playing(20)
         player.monitor_progress()
     except Exception as e:
         logger.error("Playtime monitoring aborted due to unhandled exception: %r", e)

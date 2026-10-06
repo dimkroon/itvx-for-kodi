@@ -1,8 +1,8 @@
 # ----------------------------------------------------------------------------------------------------------------------
-#  Copyright (c) 2025 Dimitri Kroon.
+#  Copyright (c) 2025-2026 Dimitri Kroon.
 #  This file is part of plugin.video.viwx.
 #  SPDX-License-Identifier: GPL-2.0-or-later
-#  See LICENSE.txt
+#  See LICENSE.txt or https://www.gnu.org/licenses/gpl-2.0.txt
 # ----------------------------------------------------------------------------------------------------------------------
 
 
@@ -59,6 +59,7 @@ def get_playlist_url(ccid: str, prefer_bsl: bool = False):
                 '__typename '
                 'title '
                 'ccid '
+                'brandLegacyId '
                 'latestAvailableVersion {'
                     'audioDescribed '
                     'playlistUrl '
@@ -77,7 +78,7 @@ def get_playlist_url(ccid: str, prefer_bsl: bool = False):
         playlist = bsl.get('playlistUrl') or version['playlistUrl']
     else:
         playlist = version['playlistUrl']
-    return playlist, version['audioDescribed']
+    return playlist, version['audioDescribed'], titles[0]['brandLegacyId']
 
 
 def get_short_playlist_url(ccid: str, is_sport: bool = False):

@@ -1,8 +1,8 @@
 # ----------------------------------------------------------------------------------------------------------------------
-#  Copyright (c) 2022-2025 Dimitri Kroon.
+#  Copyright (c) 2022-2026 Dimitri Kroon.
 #  This file is part of plugin.video.viwx.
 #  SPDX-License-Identifier: GPL-2.0-or-later
-#  See LICENSE.txt
+#  See LICENSE.txt or https://www.gnu.org/licenses/gpl-2.0.txt
 # ----------------------------------------------------------------------------------------------------------------------
 
 import os
@@ -86,24 +86,42 @@ def get_live_urls(url=None, title=None, start_time=None, full_hd=False):
     return dash_url, key_service, None
 
 
-def get_catchup_urls(playlist_url, full_hd=False, has_ad=False):
+def get_catchup_urls(playlist_url, full_hd=False, has_ad=False, brand_id=None):
     """Return the urls to the dash stream, key service and subtitles for a particular catchup
     episode and the type of video.
 
     """
     from resources.lib import itvx
+    from codequick.storage import PersistentDict
+
     playlist = itvx._request_stream_data(playlist_url, 'catchup', full_hd, has_ad)['Playlist']
     stream_data = playlist['Video']
+    production_id = playlist['ProductionId']
+
+    with PersistentDict('sd_programmes', ttl=365 * 86400) as sd_programmes:
+        select_sd = brand_id in sd_programmes
+        logger.debug("Brand ID '%s' is %s listed as SD programme", brand_id, "already" if select_sd else "not")
 
     # Select the media with the highest resolution
-    highest_resolution = 0
+
     video_locations = None
     base_url = stream_data.get('Base')
-    for media in stream_data['MediaFiles']:
-        res = int(media.get('Resolution', 0))
-        if res > highest_resolution:
-            video_locations = media
-            highest_resolution = res
+    if select_sd:
+        lowest_resolution = 99999
+        for media in stream_data['MediaFiles']:
+            res = int(media.get('Resolution', 0))
+            if res < lowest_resolution:
+                video_locations = media
+                lowest_resolution = res
+        logger.debug('Selected stream with lowest resolution: %s', lowest_resolution)
+    else:
+        highest_resolution = 0
+        for media in stream_data['MediaFiles']:
+            res = int(media.get('Resolution', 0))
+            if res > highest_resolution:
+                video_locations = media
+                highest_resolution = res
+        logger.debug('Selected stream with highest resolution: %s', highest_resolution)
     if video_locations is None:
         # Some items, in particular short news clip, may still have the old format of media files.
         video_locations = stream_data['MediaFiles'][0]
@@ -119,7 +137,7 @@ def get_catchup_urls(playlist_url, full_hd=False, has_ad=False):
         subtitles = stream_data['Subtitles'][0]['Href']
     except (TypeError, KeyError, IndexError):
         subtitles = None
-    return dash_url, key_service, subtitles, playlist['VideoType'], playlist['ProductionId']
+    return dash_url, key_service, subtitles, playlist['VideoType'], production_id
 
 
 def get_vtt_subtitles(subtitles_url):
