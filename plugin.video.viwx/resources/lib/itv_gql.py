@@ -60,6 +60,8 @@ def get_playlist_url(ccid: str, prefer_bsl: bool = False):
                 'title '
                 'ccid '
                 'brandLegacyId '
+                'partnership '
+                'contentOwner '
                 'latestAvailableVersion {'
                     'audioDescribed '
                     'playlistUrl '
@@ -72,6 +74,9 @@ def get_playlist_url(ccid: str, prefer_bsl: bool = False):
     titles = _gql_query(query)['data']['titles']
     if len(titles) > 1:
         logger.warning("get_playlist_urls got multiple titles for ccid '%s': %s", ccid, titles)
+    logger.debug("video title: %s", titles[0]['title'])
+    logger.debug("Partnership: %s", titles[0]['partnership'])
+    logger.debug("Content Owner: %s", titles[0]['contentOwner'])
     version = titles[0]['latestAvailableVersion']
     bsl = version['bsl']
     if prefer_bsl and bsl:
