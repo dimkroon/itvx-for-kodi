@@ -113,11 +113,13 @@ class PlayTimeMonitor(Player):
         self.play(li.getPath(), new_li)
 
     def onAVChange(self) -> None:
+        logger.debug("******** onAVChange: cur file = '%s' **********", self.getPlayingFile())
         if self._cur_file and self._cur_file != self.getPlayingFile():
             logger.debug("onAvChange: playing has stopped. Now playing file '%s'", self.getPlayingFile())
             self.onPlayBackStopped()
 
     def onPlayBackStopped(self) -> None:
+        logger.debug("******** onPlayBackStopped: cur file = '%s' **********", self.getPlayingFile())
         cur_state = self._status
         self._status = PlayState.STOPPED
         if cur_state in (PlayState.UNDEFINED, PlayState.STOPPED):
@@ -125,9 +127,11 @@ class PlayTimeMonitor(Player):
         self._post_event_heartbeat()
 
     def onPlayBackEnded(self) -> None:
+        logger.debug("******** onPlayBackEnded: cur file = '%s' **********", self.getPlayingFile())
         self.onPlayBackStopped()
 
     def onPlayBackError(self) -> None:
+        logger.debug("******** onPlayBackError: cur file = '%s' **********", self.getPlayingFile())
         self.onPlayBackStopped()
 
     # noinspection PyShadowingNames,PyPep8Naming
