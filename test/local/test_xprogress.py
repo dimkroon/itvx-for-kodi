@@ -1,8 +1,8 @@
 # ----------------------------------------------------------------------------------------------------------------------
-#  Copyright (c) 2023-2025 Dimitri Kroon.
+#  Copyright (c) 2023-2026 Dimitri Kroon.
 #  This file is part of plugin.video.viwx.
 #  SPDX-License-Identifier: GPL-2.0-or-later
-#  See LICENSE.txt
+#  See LICENSE.txt or https://www.gnu.org/licenses/gpl-2.0.txt
 # ----------------------------------------------------------------------------------------------------------------------
 from test.support import fixtures
 fixtures.global_setup()
@@ -57,7 +57,7 @@ class TestPLayTimeMonitor(TestCase):
     def test_on_av_change(self, p_event):
         # Change to a new file
         mon = xprogress.PlayTimeMonitor('')
-        mon._cur_file = 'already_playing_file'
+        mon.cur_file = 'already_playing_file'
         mon._status = xprogress.PlayState.PLAYING
         with patch.object(mon, 'getPlayingFile', return_value='new file'):
             mon.onAVChange()
@@ -68,7 +68,7 @@ class TestPLayTimeMonitor(TestCase):
         # Same File
         p_event.reset_mock()
         mon = xprogress.PlayTimeMonitor('')
-        mon._cur_file = 'already_playing_file'
+        mon.cur_file = 'already_playing_file'
         mon._status = xprogress.PlayState.PLAYING
         with patch.object(mon, 'getPlayingFile', return_value='already_playing_file'):
             mon.onAVChange()

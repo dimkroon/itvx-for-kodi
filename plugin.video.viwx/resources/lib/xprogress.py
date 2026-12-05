@@ -8,9 +8,13 @@ import threading
 import uuid
 import time
 import logging
+import json
 
+from threading import current_thread
+
+import xbmc
+import xbmcgui
 from xbmc import Player, Monitor
-
 from codequick.support import logger_id
 
 from resources.lib import fetch
@@ -32,6 +36,64 @@ class PlayState:
     STOPPED = 0xFF03
 
 
+class StatusMonitor(Monitor):
+    def __init__(self, player_monitor):
+        super().__init__()
+        self._player_monitor = player_monitor
+        self._av_item = None
+
+    def onNotification(self, sender: str, method: str, data: str) -> None:
+        tid = current_thread().native_id
+        logger.debug("onNotification: %s sender: %s, method: %s, data: %s", tid, sender, method, data)
+        try:
+            item_data = json.loads(data)
+        except json.JSONDecodeError:
+            item_data = {}
+
+        if method in ('Player.OnAVChange', 'Player.OnPlay'):
+            if not self._av_item:
+                self._av_item = item_data.get('item')
+            else:
+                logger.debug("onNotification: %s Player already has an AV item %s", tid, self._av_item)
+        elif method == 'Player.OnStop':
+            stopped_item = item_data.get('item')
+            cur_file = self._player_monitor.cur_file
+            if cur_file:
+                logger.debug("onNotification: %s Already playing file  %s", tid, cur_file)
+                return
+
+            if stopped_item and stopped_item == self._av_item:
+                from resources.lib.utils import addon_info
+
+                # Stopped before the actual playing has started
+                logger.debug("onNotification: %s Player stopped before playing has started. Asking the user what to do...", tid)
+
+                result = xbmcgui.Dialog().yesnocustom(
+                    addon_info.name,
+                    "This video failed to play. This could be due to DRM issues.\n"
+                    "Try to enable or disable Full HD in settings. "
+                    "If that doesn't help, play this programme in Standard Definition from now on",
+                    yeslabel='Cancel',
+                    nolabel='Open settings',
+                    customlabel='Play in SD'
+                )
+                if result == 0:     # No button
+                    logger.info("onNotification: %s User chose to open settings", tid)
+                    xbmc.executebuiltin('Addon.OpenSettings({})'.format(addon_info.id))
+                elif result == 2:   # Custom buttom
+                    brand_id = self._player_monitor.brand_id
+                    logger.info("onNotification: %s User chose to play brand %s in SD", tid, brand_id)
+                    from codequick.storage import PersistentDict
+                    with PersistentDict('sd_programmes', ttl=365 * 86400) as sd_programmes:
+                        sd_programmes[brand_id] = 1
+                    xbmc.executebuiltin('Container.Refresh')
+                else:
+                    logger.info("onNotification: %s User canceled the dialog", tid)
+            else:
+                logger.debug("onNotification: %s Player stopped item %s, but last change was %s.",
+                             tid, stopped_item, self._av_item)
+
+
 class PlayTimeMonitor(Player):
     POLL_PERIOD = 1
     REPORT_PERIOD = 30
@@ -40,15 +102,24 @@ class PlayTimeMonitor(Player):
         super(PlayTimeMonitor, self).__init__()
         self._instance_id = None
         self._production_id = production_id
-        self._brand_id = brand_id
+        self.brand_id = brand_id
         self._event_seq_nr = 0
         self._playtime = 0
         self._totaltime = 0
         self._user_id = itv_session().user_id
-        self.monitor = Monitor()
+        if brand_id:
+            self.monitor = StatusMonitor(self)
+        else:
+            self.monitor = Monitor()
         self._status = PlayState.UNDEFINED
-        self._cur_file = None
+        self.cur_file = None
         self._post_errors = 0
+
+    def getPlayingFile(self) -> str:
+        try:
+            return super().getPlayingFile()
+        except RuntimeError:
+            return ''
 
     @property
     def playtime(self):
@@ -70,7 +141,7 @@ class PlayTimeMonitor(Player):
                 self._status = PlayState.STOPPED
                 return
             self.initialise()
-            self._cur_file = self.getPlayingFile()
+            self.cur_file = self.getPlayingFile()
             self._playtime = self.getTime()
             resume_point = self.getPlayingItem().getProperty('ResumeTime')
             logger.debug("Playing item's start time = '%s',  resume point = '%s'", self._playtime, resume_point)
@@ -89,37 +160,32 @@ class PlayTimeMonitor(Player):
             self._status = PlayState.STOPPED
 
     def restart_low_res(self):
-        from xbmcgui import ListItem
+        """Mark the programme as row resolution only and restart the same item."""
+        from xbmc import PlayList
         from codequick.storage import PersistentDict
 
         li = self.getPlayingItem()
-        # self.stop()
 
         with PersistentDict('sd_programmes', ttl=365 * 86400) as sd_programmes:
-            if self._brand_id in sd_programmes:
+            if self.brand_id in sd_programmes:
                 logger.warning("No audio, but the programme ID is already listed as SD. Not restarting again.")
                 return
-            logger.debug("Registering brand ID '%s' as SD programme", self._brand_id)
-            sd_programmes[self._brand_id] = 1
+            logger.debug("Registering brand ID '%s' as SD programme", self.brand_id)
+            sd_programmes[self.brand_id] = 1
 
-        # Need to make a new ListItem or Kodi will not play, possibly because it recognises the
-        # items as already being played.
-        new_li = ListItem()
-        new_li.setPath(li.getPath())
-        new_li.setProperties({'ResumeTime': li.getProperty('ResumeTime'),
-                              'TotalTime': '7200'})
-        logger.debug('Restarting low resolution playback: "%s"', li.getPath())
-        info = li.getVideoInfoTag()
-        self.play(li.getPath(), new_li)
+        PlayList(xbmc.PLAYLIST_VIDEO).add(li.getPath(), li, index=0)
+        self.playnext()
+        # There's no guarantee that onStopped or onEnded is called. May depend on the Kodi version.
+        self._status = PlayState.STOPPED
 
     def onAVChange(self) -> None:
-        logger.debug("******** onAVChange: cur file = '%s' **********", self.getPlayingFile())
-        if self._cur_file and self._cur_file != self.getPlayingFile():
+        logger.debug("******** onAVChange: cur file = '%s', playing file '%s' **********", self.cur_file, self.getPlayingFile())
+        if self.cur_file and self.cur_file != self.getPlayingFile():
             logger.debug("onAvChange: playing has stopped. Now playing file '%s'", self.getPlayingFile())
             self.onPlayBackStopped()
 
     def onPlayBackStopped(self) -> None:
-        logger.debug("******** onPlayBackStopped: cur file = '%s' **********", self.getPlayingFile())
+        logger.debug("******** onPlayBackStopped: cur file = '%s', playing file '%s' **********", self.cur_file, self.getPlayingFile())
         cur_state = self._status
         self._status = PlayState.STOPPED
         if cur_state in (PlayState.UNDEFINED, PlayState.STOPPED):
@@ -127,11 +193,11 @@ class PlayTimeMonitor(Player):
         self._post_event_heartbeat()
 
     def onPlayBackEnded(self) -> None:
-        logger.debug("******** onPlayBackEnded: cur file = '%s' **********", self.getPlayingFile())
+        logger.debug("******** onPlayBackEnded: cur file = '%s', playing file '%s' **********", self.cur_file, self.getPlayingFile())
         self.onPlayBackStopped()
 
     def onPlayBackError(self) -> None:
-        logger.debug("******** onPlayBackError: cur file = '%s' **********", self.getPlayingFile())
+        logger.debug("******** onPlayBackError: cur file = '%s', playing file '%s' **********", self.cur_file, self.getPlayingFile())
         self.onPlayBackStopped()
 
     # noinspection PyShadowingNames,PyPep8Naming
@@ -154,6 +220,7 @@ class PlayTimeMonitor(Player):
                 return False
             if self.monitor.waitForAbort(0.2):
                 logger.debug("wait_until_playing ended: abort requested")
+                self.monitor = None
                 return False
         return self._status is not PlayState.STOPPED
 
@@ -175,6 +242,7 @@ class PlayTimeMonitor(Player):
             if time.monotonic() > report_t:
                 report_t += self.REPORT_PERIOD
                 self._post_event_heartbeat()
+        self.monitor = None
         logger.debug("Playtime Monitor stopped")
 
     def initialise(self):
