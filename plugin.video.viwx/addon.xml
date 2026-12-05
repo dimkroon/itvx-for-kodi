@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.viwx" name="viwX" version="1.9.106
-" provider-name="Dimitri Kroon">
+<addon id="plugin.video.viwx" name="viwX" version="1.7.106" provider-name="Dimitri Kroon">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <import addon="inputstream.adaptive" version="19.0.5"/>
@@ -32,10 +31,11 @@
       <fanart>resources/fanart.png</fanart>
     </assets>
     <news>
-[B]v 1.7.5[/B]
-[B]Fixes:[/B]
-- Some changes in web requests that could fix timeout errors on some systems.
-- Fixed typo, thanks to Andrew Bird.
+[B]v 1.7.106 Hotfix[/B]
+Due to restrictions imposed by the Digitial Rights Management (DRM) system, an increasing number of streams fail to play.both with, or without full HD enabled.
+Depending on your platform, switching setting 'Enable ful HD' may help, but some streams only play in SD quality.
+If playing fails, tThis version now tries to revert to SD quality automatically, or offers the user the option to mark programme for SD quality.
+Once an episode is played in SD, all episodes of the same programme will play in SD automatically.
     </news>
     <reuselanguageinvoker>true</reuselanguageinvoker>
   </extension>

@@ -1,3 +1,9 @@
+v 1.7.106
+Due to restrictions imposed by the Digital Rights Management (DRM) system, an increasing number of streams fail to play.
+Depending on your platform, switching setting 'Enable full HD' on or off may help, but some streams only play in SD quality.
+If playing fails, this version now tries to revert to SD quality automatically, or offers the user the option to mark the programme to play in SD quality.
+Once an episode is played in SD, all episodes of the same programme will play in SD automatically.
+
 v 1.7.5
 Fixes:
 - Some changes in web requests that could fix timeout errors on some systems.
